@@ -5,17 +5,19 @@ import jwt from "jsonwebtoken";
 
 import { sequelize } from "../config/db.js";
 import { Admin, Course } from "../models/index.js";
-import app from "../server.js";
-
 
 let server;
 let baseUrl;
 let adminToken;
 let testCourse;
 
-const JWT_SECRET = process.env.JWT_SECRET || "fallback_secret";
+const JWT_SECRET = process.env.JWT_SECRET || "integration-test-secret";
 
 before(async () => {
+  process.env.JWT_SECRET ||= JWT_SECRET;
+
+  const { default: app } = await import("../server.js");
+
   await sequelize.authenticate();
   await sequelize.sync({ force: true });
 
@@ -26,17 +28,15 @@ before(async () => {
     role: "admin",
     status: "active",
   });
+
   testCourse = await Course.create({
-  title: "Integration Testing Course",
-  category: "Technology",
-  priceValue: 999,
-  currency: "INR",
+    title: "Integration Testing Course",
+    category: "Technology",
+    priceValue: 999,
+    currency: "INR",
   });
-  adminToken = jwt.sign(
-    { id: admin.id },
-    JWT_SECRET,
-    { expiresIn: "1h" },
-  );
+
+  adminToken = jwt.sign({ id: admin.id }, JWT_SECRET, { expiresIn: "1h" });
 
   server = http.createServer(app);
 
@@ -70,30 +70,21 @@ const sendRequest = async (method, path, body, token = adminToken) => {
     data,
   };
 };
+
 test("GET /api/admin/courses/:id should return a course", async () => {
-  const response = await sendRequest(
-    "GET",
-    `/api/admin/courses/${testCourse.id}`,
-  );
+  const response = await sendRequest("GET", `/api/admin/courses/${testCourse.id}`);
 
   assert.equal(response.status, 200);
   assert.equal(response.data.success, true);
   assert.equal(response.data.data.id, testCourse.id);
-  assert.equal(
-    response.data.data.title,
-    "Integration Testing Course",
-  );
+  assert.equal(response.data.data.title, "Integration Testing Course");
 });
 
 test("PUT /api/admin/courses/:id should update a course", async () => {
-  const response = await sendRequest(
-    "PUT",
-    `/api/admin/courses/${testCourse.id}`,
-    {
-      title: "Updated Integration Course",
-      priceValue: 1499,
-    },
-  );
+  const response = await sendRequest("PUT", `/api/admin/courses/${testCourse.id}`, {
+    title: "Updated Integration Course",
+    priceValue: 1499,
+  });
 
   assert.equal(response.status, 200);
   assert.equal(response.data.success, true);
@@ -105,44 +96,28 @@ test("PUT /api/admin/courses/:id should update a course", async () => {
   assert.equal(updatedCourse.title, "Updated Integration Course");
   assert.equal(updatedCourse.priceValue, 1499);
 });
+
 test("GET /api/admin/courses/:id should reject unauthenticated requests", async () => {
-  const response = await sendRequest(
-    "GET",
-    `/api/admin/courses/${testCourse.id}`,
-    undefined,
-    null,
-  );
+  const response = await sendRequest("GET", `/api/admin/courses/${testCourse.id}`, undefined, null);
 
   assert.equal(response.status, 401);
-  assert.equal(
-    response.data.message,
-    "Not authorized to access this route",
-  );
+  assert.equal(response.data.message, "Not authorized to access this route");
 });
+
 after(async () => {
-  console.log("CLEANUP 1: after hook started");
-
   if (server) {
-    console.log("CLEANUP 2: closing HTTP server");
-
     server.closeIdleConnections();
 
     await new Promise((resolve, reject) => {
       server.close((error) => {
         if (error) {
-          console.log("CLEANUP ERROR:", error);
           reject(error);
         } else {
-          console.log("CLEANUP 3: HTTP server closed");
           resolve();
         }
       });
     });
   }
 
-  console.log("CLEANUP 4: closing database");
   await sequelize.close();
-
-  console.log("CLEANUP 5: cleanup completed");
 });
-console.log("FILE EXECUTION COMPLETED");
